@@ -1,4 +1,12 @@
-/** Chronomètre simple basé sur performance.now(), avec pénalités de temps possibles. */
+/**
+ * Chronomètre basé sur Date.now() (horodatage mural), pas performance.now().
+ * C'est volontaire : performance.now() redémarre à 0 à chaque chargement de
+ * page, donc inutilisable pour reprendre un chrono après un rafraîchissement
+ * (voir storage.ts: InProgressState). Date.now() reste valable d'une page à
+ * l'autre, au prix d'être sensible à un changement d'horloge système —
+ * compromis acceptable, cohérent avec le reste du jeu qui dépend déjà de la
+ * date locale de l'appareil.
+ */
 export class Timer {
   private startedAt: number | null = null;
   private stoppedAt: number | null = null;
@@ -10,14 +18,20 @@ export class Timer {
     this.onTick = onTick;
   }
 
-  start(): void {
-    this.startedAt = performance.now();
+  /**
+   * Démarre le chronomètre. `startedAtEpochMs` et `initialPenaltyMs` permettent
+   * de reprendre une partie déjà commencée (après un rechargement de page) au
+   * lieu de repartir de zéro.
+   */
+  start(startedAtEpochMs: number = Date.now(), initialPenaltyMs = 0): void {
+    this.startedAt = startedAtEpochMs;
+    this.penaltyMs = initialPenaltyMs;
     this.tick();
   }
 
   private tick = (): void => {
     if (this.startedAt === null || this.stoppedAt !== null) return;
-    this.onTick(performance.now() - this.startedAt + this.penaltyMs);
+    this.onTick(Date.now() - this.startedAt + this.penaltyMs);
     this.rafId = requestAnimationFrame(this.tick);
   };
 
@@ -27,7 +41,7 @@ export class Timer {
 
   stop(): number {
     if (this.startedAt === null) return 0;
-    this.stoppedAt = performance.now();
+    this.stoppedAt = Date.now();
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     return this.stoppedAt - this.startedAt + this.penaltyMs;
   }

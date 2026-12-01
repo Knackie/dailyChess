@@ -1,7 +1,7 @@
 import { Chess } from "chess.js";
 import puzzlesData from "./puzzles.json";
 import { dayNumber, todayKey, puzzleIndexForDay } from "./daily";
-import { loadResult, saveResult, loadPseudo, savePseudo, getOrCreateDeviceToken, type DailyResult } from "./storage";
+import { loadResult, saveResult, loadProgress, saveProgress, clearProgress, loadPseudo, savePseudo, getOrCreateDeviceToken, type DailyResult } from "./storage";
 import { Board, type MoveAttempt } from "./board";
 import { Timer, formatMs } from "./timer";
 import { hasBackend, submitScore, fetchLeaderboard, fetchStats, fetchMonthly, claimPseudo, type LeaderboardEntry, type MonthlyEntry } from "./api";
@@ -246,6 +246,7 @@ function startGame(pseudo: string | null): void {
 
   if (existingResult) {
     statusEl.textContent = "Puzzle du jour déjà résolu, revenez demain pour le prochain !";
+    clearProgress(dayKey); // nettoyage défensif d'une éventuelle progression résiduelle
     const chess = new Chess(puzzle.fen);
     new Board({
       container: boardContainer,
@@ -259,7 +260,18 @@ function startGame(pseudo: string | null): void {
   }
 
   const chess = new Chess(puzzle.fen);
-  let attempts = 0;
+
+  // Reprend une partie déjà commencée avant un rechargement de page (voir
+  // storage.ts: InProgressState) ; sinon démarre une nouvelle progression et
+  // la sauvegarde tout de suite, pour que l'instant de départ reste fixe même
+  // si la page est rafraîchie avant le premier coup.
+  const existingProgress = loadProgress(dayKey);
+  let attempts = existingProgress?.attempts ?? 0;
+  let penaltyMs = existingProgress?.penaltyMs ?? 0;
+  const startedAtEpochMs = existingProgress?.startedAtEpochMs ?? Date.now();
+  if (!existingProgress) {
+    saveProgress({ dayKey, startedAtEpochMs, penaltyMs, attempts });
+  }
 
   const timer = new Timer(renderTimer);
 
@@ -269,6 +281,7 @@ function startGame(pseudo: string | null): void {
     orientation: puzzle.toMove === "white" ? "w" : "b",
     onAttempt: (move: MoveAttempt) => {
       attempts += 1;
+      saveProgress({ dayKey, startedAtEpochMs, penaltyMs, attempts });
       let applied;
       try {
         applied = chess.move({ from: move.from, to: move.to, promotion: move.promotion ?? "q" });
@@ -289,6 +302,7 @@ function startGame(pseudo: string | null): void {
           attempts,
         };
         saveResult(result);
+        clearProgress(dayKey);
         board.lock();
         statusEl.textContent = `🎉 Mat trouvé en ${formatMs(timeMs)} !`;
         showResult(result);
@@ -303,13 +317,15 @@ function startGame(pseudo: string | null): void {
       // Coup légal mais pas de mat : on l'annule et on pénalise.
       chess.undo();
       timer.addPenalty(WRONG_MOVE_PENALTY_MS);
+      penaltyMs += WRONG_MOVE_PENALTY_MS;
+      saveProgress({ dayKey, startedAtEpochMs, penaltyMs, attempts });
       statusEl.classList.add("shake");
       setTimeout(() => statusEl.classList.remove("shake"), 300);
       return "illegal-or-not-mate";
     },
   });
 
-  timer.start();
+  timer.start(startedAtEpochMs, penaltyMs);
 }
 
 let gameStarted = false;

@@ -23,6 +23,42 @@ export function saveResult(result: DailyResult): void {
   localStorage.setItem(STORAGE_PREFIX + result.dayKey, JSON.stringify(result));
 }
 
+export interface InProgressState {
+  dayKey: string;
+  startedAtEpochMs: number;
+  penaltyMs: number;
+  attempts: number;
+}
+
+const PROGRESS_PREFIX = "echec-du-jour:progress:";
+
+/**
+ * État d'une partie en cours (pas encore résolue), pour empêcher de tricher
+ * en rechargeant la page : sans cette persistance, le chrono (basé sur
+ * performance.now()) repartait de zéro à chaque rafraîchissement, ce qui
+ * permettait de réfléchir tranquillement puis de recharger juste avant de
+ * jouer le coup gagnant pour obtenir un temps artificiellement bas.
+ * startedAtEpochMs utilise Date.now() (horodatage "mural", pas un temps
+ * monotone) précisément parce qu'il doit rester valable après un rechargement.
+ */
+export function loadProgress(dayKey: string): InProgressState | null {
+  const raw = localStorage.getItem(PROGRESS_PREFIX + dayKey);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as InProgressState;
+  } catch {
+    return null;
+  }
+}
+
+export function saveProgress(state: InProgressState): void {
+  localStorage.setItem(PROGRESS_PREFIX + state.dayKey, JSON.stringify(state));
+}
+
+export function clearProgress(dayKey: string): void {
+  localStorage.removeItem(PROGRESS_PREFIX + dayKey);
+}
+
 const PSEUDO_KEY = "echec-du-jour:pseudo";
 
 export function loadPseudo(): string | null {
